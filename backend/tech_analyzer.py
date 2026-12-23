@@ -28,6 +28,11 @@ demo_cache = {
         "domain_age": 100,
         "tls_valid": False,
         "redirect_chain": ["https://xn--test-domain-123.com"]
+    },
+    "bankofamerica.com": {
+        "domain_age": 365,
+        "tls_valid": True,
+        "redirect_chain": ["https://bankofamerica.com"]
     }
 }
 

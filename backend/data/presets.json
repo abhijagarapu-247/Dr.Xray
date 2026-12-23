@@ -1,0 +1,17 @@
+[
+  {
+    "id": "legit-newsletter",
+    "subject": "Weekly Tech Update from TechCorp",
+    "raw_email": "From: news@techcorp.com\r\nReply-To: contact@techcorp.com\r\nAuthentication-Results: spf=pass smtp.mailfrom=techcorp.com\r\n\r\nSubject: Weekly Tech Update from TechCorp\r\n\r\nDear Subscriber,\r\n\r\nHere's this week's tech news update. We've been working on exciting new features for our platform that will help you stay ahead of the curve.\r\n\r\nBest regards,\r\nThe TechCorp Team"
+  },
+  {
+    "id": "fake-internship-offer",
+    "subject": "Urgent: Complete Your Summer Internship Onboarding",
+    "raw_email": "From: careers@recruitnow.com\r\nReply-To: support@recruitnow.com\r\nAuthentication-Results: spf=pass smtp.mailfrom=recruitnow.com\r\n\r\nSubject: Urgent: Complete Your Summer Internship Onboarding\r\n\r\nDear Applicant,\r\n\r\nYour summer internship offer is conditional upon completing the onboarding process within 24 hours. Please click the link below to finalize your onboarding:\r\n\r\nhttps://bit.ly/intern-onboarding\r\n\r\nFailure to complete this process within the next 2 hours will result in your offer being rescinded.\r\n\r\nBest regards,\r\nRecruitNow Team"
+  },
+  {
+    "id": "fake-bank-alert",
+    "subject": "Security Alert - Your Account Requires Verification",
+    "raw_email": "From: security@bankofamerica.com\r\nReply-To: help@bankofamerica.com\r\nAuthentication-Results: spf=pass smtp.mailfrom=bankofamerica.com\r\n\r\nSubject: Security Alert - Your Account Requires Verification\r\n\r\nDear Customer,\r\n\r\nWe've detected unusual activity on your account. For your security, we require immediate verification. Please verify your account immediately by clicking the link below:\r\n\r\nhttps://secure-bankofamerica.com/verify-account\r\n\r\nThank you for your prompt attention.\r\n\r\nSincerely,\r\nBank of America Security Team"
+  }
+]
