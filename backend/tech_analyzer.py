@@ -14,6 +14,13 @@ import os
 
 # Demo cache for deterministic results
 demo_cache = {
+    "bit.ly": {
+        "domain_age": 3,
+        "tls_valid": True,
+        "final_domain": "recruitnow-onboarding.xyz",
+        "typosquat_match": "recruitnow.com",
+        "redirect_chain": ["https://bit.ly/intern-onboarding", "https://recruitnow-onboarding.xyz/verify"]
+    },
     "paypa1-onboarding.xyz": {
         "domain_age": 4,
         "tls_valid": True,
@@ -38,9 +45,9 @@ demo_cache = {
 
 def extract_urls_from_body(body: str) -> List[str]:
     """Extract all URLs from email body using regex."""
-    url_pattern = r'https?://(?:[-\w.])+(?:[:\d]+)?(?:/(?:[\w/])*(?:\?(?:[\w.])*)?(?:#(?:[\w.])*)?)?'
+    url_pattern = r'https?://[^\s<>"\']+'
     urls = re.findall(url_pattern, body)
-    return list(set(urls))  # Remove duplicates
+    return list(set(u.rstrip('.,;:!?)') for u in urls))  # Remove duplicates
 
 async def trace_redirects(url: str) -> List[str]:
     """Trace redirects asynchronously and return the redirect chain."""
@@ -119,11 +126,11 @@ async def analyze_url(url: str, brands: List[str], use_demo_cache: bool = False)
         return {
             "original_url": url,
             "redirect_chain": cached_data["redirect_chain"],
-            "final_domain": domain,
+            "final_domain": cached_data.get("final_domain", domain),
             "domain_age_days": cached_data["domain_age"],
             "tls_valid": cached_data["tls_valid"],
-            "risk_level": "high" if "paypa1" in domain else "medium",
-            "typosquat_match": None if domain not in ["paypa1-onboarding.xyz"] else "paypal.com"
+            "risk_level": "high" if cached_data.get("domain_age", 365) < 30 else "low",
+            "typosquat_match": cached_data.get("typosquat_match", "paypal.com" if domain == "paypa1-onboarding.xyz" else None)
         }
     
     # Get redirect chain

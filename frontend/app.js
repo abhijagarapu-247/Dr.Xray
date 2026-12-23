@@ -42,9 +42,15 @@ async function fetchPresets() {
 
 // Setup preset button handlers
 function setupPresetHandlers(presets) {
-    preset1Btn.onclick = () => populateEmailInput(presets[0].email_content);
-    preset2Btn.onclick = () => populateEmailInput(presets[1].email_content);
-    preset3Btn.onclick = () => populateEmailInput(presets[2].email_content);
+    const btns = [preset1Btn, preset2Btn, preset3Btn];
+    btns.forEach((btn, i) => {
+        if (!btn || !presets[i]) return;
+        btn.textContent = presets[i].id.replace(/-/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+        btn.onclick = () => {
+            populateEmailInput(presets[i].raw_email);
+            analyzeEmail();
+        };
+    });
 }
 
 // Setup file upload handler
@@ -75,6 +81,11 @@ async function analyzeEmail() {
         alert('Please enter an email to analyze');
         return;
     }
+
+    trustScoreDisplay.textContent = '...';
+    trustScoreLabel.textContent = 'Scanning...';
+    trustScoreFill.style.width = '0%';
+    emailDisplay.innerHTML = '<p class="text-gray-400">Scanning email...</p>';
 
     try {
         const response = await fetch(`${API_BASE}/api/analyze`, {
@@ -141,37 +152,47 @@ function displayResults(data) {
 
 // Highlight email content with color-coded spans
 function highlightEmailContent(emailContent, data) {
-    // Start with the plain email content
     let highlightedContent = emailContent;
-    
-    // Apply URL highlights
-    if (data.url_analyses && data.url_analyses.length > 0) {
-        data.url_analyses.forEach(urlAnalysis => {
-            const originalUrl = urlAnalysis.original_url;
-            if (originalUrl) {
-                const escapedUrl = escapeHtml(originalUrl);
-                const highlightClass = 'highlight-red';
-                highlightedContent = highlightedContent.split(escapedUrl).join(
-                    `<span class="${highlightClass}" data-tooltip="Risky URL: ${escapedUrl}">${escapedUrl}</span>`
-                );
-            }
-        });
-    }
-    
-    // Apply psychological flag highlights
-    if (data.psychological_flags && data.psychological_flags.length > 0) {
-        data.psychological_flags.forEach(flag => {
-            const quote = flag.quote;
-            if (quote) {
-                const escapedQuote = escapeHtml(quote);
-                const highlightClass = 'highlight-amber';
-                highlightedContent = highlightedContent.split(escapedQuote).join(
-                    `<span class="${highlightClass}" data-tooltip="${flag.tactic}: ${flag.explanation}">${escapedQuote}</span>`
-                );
-            }
-        });
-    }
-    
+    const tokens = [];
+
+    const addToken = (html) => {
+        const key = `%%XRAY_TOK_${tokens.length}%%`;
+        tokens.push({ key, html });
+        return key;
+    };
+
+    const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+    const urls = (data.url_analyses || [])
+        .map(u => u.original_url)
+        .filter(Boolean)
+        .sort((a, b) => b.length - a.length);
+
+    urls.forEach(originalUrl => {
+        const escapedUrl = escapeHtml(originalUrl);
+        const token = addToken(
+            `<span class="highlight-red" data-tooltip="Risky URL: ${escapedUrl}" title="Risky URL: ${escapedUrl}">${escapedUrl}</span>`
+        );
+        highlightedContent = highlightedContent.split(escapedUrl).join(token);
+    });
+
+    const flags = [...(data.psychological_flags || [])]
+        .filter(f => f && f.quote)
+        .sort((a, b) => b.quote.length - a.quote.length);
+
+    flags.forEach(flag => {
+        const escapedQuote = escapeHtml(flag.quote);
+        const tooltip = escapeHtml(`${flag.tactic || 'Red Flag'}: ${flag.explanation || ''}`);
+        const regex = new RegExp(escapeRegex(escapedQuote), 'gi');
+        highlightedContent = highlightedContent.replace(regex, (match) =>
+            addToken(`<span class="highlight-amber" data-tooltip="${tooltip}" title="${tooltip}">${match}</span>`)
+        );
+    });
+
+    tokens.forEach(({ key, html }) => {
+        highlightedContent = highlightedContent.split(key).join(html);
+    });
+
     return highlightedContent;
 }
 
