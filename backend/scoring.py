@@ -39,11 +39,17 @@ def calculate_trust_score(
             "detail": "; ".join(reasons),
         })
     else:
+        auth_present = header_dict.get("auth_header_present", True)
+        detail = (
+            "Sender headers and authentication passed"
+            if auth_present
+            else "No sender mismatch (raw SPF/DKIM headers unavailable in webmail DOM)"
+        )
         checks.append({
             "name": "Email Header Authentication",
             "status": "pass",
             "points_deducted": 0,
-            "detail": "Sender headers and authentication passed",
+            "detail": detail,
         })
 
     # 2. URL technical checks

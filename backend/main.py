@@ -19,6 +19,39 @@ with open("backend/data/brands.json", "r") as f:
 # Create FastAPI app
 app = FastAPI(title="Phishing & Social-Engineering X-Ray", version="1.0.0")
 
+from fastapi.middleware.cors import CORSMiddleware
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+import uuid as _uuid
+from fastapi import HTTPException as _HTTPException
+from pydantic import BaseModel as _BaseModel
+
+_HANDOFF_STORE: dict[str, str] = {}
+
+class _HandoffPayload(_BaseModel):
+    raw_email: str
+
+@app.post("/api/handoff")
+async def create_handoff(payload: _HandoffPayload):
+    scan_id = _uuid.uuid4().hex[:10]
+    _HANDOFF_STORE[scan_id] = payload.raw_email
+    if len(_HANDOFF_STORE) > 50:
+        _HANDOFF_STORE.pop(next(iter(_HANDOFF_STORE)))
+    return {"scan_id": scan_id}
+
+@app.get("/api/handoff/{scan_id}")
+async def get_handoff(scan_id: str):
+    raw_email = _HANDOFF_STORE.get(scan_id)
+    if raw_email is None:
+        raise _HTTPException(status_code=404, detail="Scan handoff not found or expired")
+    return {"raw_email": raw_email}
+
+
 # Mount static files for frontend
 app.mount("/static", StaticFiles(directory="frontend"), name="static")
 

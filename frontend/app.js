@@ -265,3 +265,35 @@ function renderTechnicalChecklist(checks) {
 
 // Initialize the app when page loads
 document.addEventListener('DOMContentLoaded', init);
+
+// Auto-load email passed from the Dr.Xray Chrome extension "Deep Scan" button
+async function checkExtensionHandoff() {
+    const params = new URLSearchParams(window.location.search);
+    const scanId = params.get('scan');
+    if (!scanId) return;
+    try {
+        const res = await fetch(`/api/handoff/${encodeURIComponent(scanId)}`);
+        if (!res.ok) {
+            console.warn('Dr.Xray handoff status:', res.status);
+            return;
+        }
+        const data = await res.json();
+        const inputEl = document.getElementById('emailInput');
+        const btnEl = document.getElementById('analyzeBtn');
+        if (data.raw_email && inputEl) {
+            inputEl.value = data.raw_email;
+            inputEl.dispatchEvent(new Event('input', { bubbles: true }));
+            window.history.replaceState({}, '', '/');
+            if (btnEl) {
+                setTimeout(() => btnEl.click(), 100);
+            }
+        }
+    } catch (err) {
+        console.error('Extension handoff failed:', err);
+    }
+}
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', checkExtensionHandoff);
+} else {
+    checkExtensionHandoff();
+}

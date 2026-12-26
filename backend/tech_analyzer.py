@@ -82,44 +82,56 @@ async def get_domain_age(domain: str) -> int:
 
 def check_typosquatting(domain: str, brands: List[str]) -> Optional[str]:
     """Check if the domain is a typosquatting of a brand."""
+    domain = domain.lower().split(":")[0].strip(".")
+    if not domain:
+        return None
+
     # Check for Punycode
-    if domain.startswith('xn--'):
+    if domain.startswith("xn--") or ".xn--" in domain:
         return "punycode"
-    
-    # Check similarity with brands
+
+    # Exact match or legitimate dot-subdomain (e.g. www.linkedin.com) of any protected brand
     for brand in brands:
-        if domain == brand:
-            continue  # Skip exact matches
-        similarity = ratio(domain, brand)
-        if similarity > 80:
+        b = brand.lower().strip(".")
+        if domain == b or domain.endswith("." + b):
+            return None
+
+    # Compare normalized host (strip leading www.) against protected brands
+    normalized = domain[4:] if domain.startswith("www.") else domain
+    for brand in brands:
+        b = brand.lower().strip(".")
+        if ratio(normalized, b) > 80:
             return brand
-    
+
     return None
 
 def check_tls_validity(domain: str) -> bool:
     """Check if TLS certificate is valid."""
+    host = domain.lower().split(":")[0].strip(".")
+    if not host:
+        return False
     try:
-        # Create a socket connection
-        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        sock.settimeout(3)
-        sock.connect((domain, 443))
-        
-        # Wrap socket with SSL context
-        context = ssl.create_default_context()
-        with context.wrap_socket(sock, server_hostname=domain) as ssock:
-            # If we get here, certificate is valid
-            pass
-        
-        return True
+        try:
+            import certifi
+            context = ssl.create_default_context(cafile=certifi.where())
+        except ImportError:
+            context = ssl.create_default_context()
+
+        with socket.create_connection((host, 443), timeout=3) as sock:
+            with context.wrap_socket(sock, server_hostname=host):
+                return True
     except Exception:
         return False
 
+_DOMAIN_AGE_CACHE: Dict[str, int] = {}
+_TLS_CACHE: Dict[str, bool] = {}
+
 async def analyze_url(url: str, brands: List[str], use_demo_cache: bool = False) -> Dict:
-    """Analyze a single URL."""
-    # Parse the URL to get the domain
+    """Analyze a single URL concurrently with per-domain caching."""
+    import asyncio
     parsed_url = urlparse(url)
-    domain = parsed_url.netloc
-    
+    domain = parsed_url.netloc.lower().split(':')[0]
+
     # Handle demo cache
     if use_demo_cache and domain in demo_cache:
         cached_data = demo_cache[domain]
@@ -132,27 +144,51 @@ async def analyze_url(url: str, brands: List[str], use_demo_cache: bool = False)
             "risk_level": "high" if cached_data.get("domain_age", 365) < 30 else "low",
             "typosquat_match": cached_data.get("typosquat_match", "paypal.com" if domain == "paypa1-onboarding.xyz" else None)
         }
-    
-    # Get redirect chain
-    redirect_chain = await trace_redirects(url)
-    
-    # Get domain age
-    domain_age = await get_domain_age(domain)
-    
-    # Check typosquatting
-    typosquat_match = check_typosquatting(domain, brands)
-    
-    # Check TLS validity
-    tls_valid = check_tls_validity(domain)
-    
+
+    async def _safe_redirects():
+        try:
+            return await asyncio.wait_for(trace_redirects(url), timeout=3.0)
+        except Exception:
+            return [url]
+
+    async def _safe_age():
+        if domain in _DOMAIN_AGE_CACHE:
+            return _DOMAIN_AGE_CACHE[domain]
+        try:
+            age = await asyncio.wait_for(get_domain_age(domain), timeout=3.0)
+        except Exception:
+            age = 365
+        _DOMAIN_AGE_CACHE[domain] = age
+        return age
+
+    async def _safe_tls():
+        if domain in _TLS_CACHE:
+            return _TLS_CACHE[domain]
+        try:
+            ok = await asyncio.wait_for(asyncio.to_thread(check_tls_validity, domain), timeout=3.0)
+        except Exception:
+            ok = False
+        _TLS_CACHE[domain] = ok
+        return ok
+
+    redirect_chain, domain_age, tls_valid = await asyncio.gather(
+        _safe_redirects(),
+        _safe_age(),
+        _safe_tls(),
+    )
+
+    final_domain = urlparse(redirect_chain[-1]).netloc.lower().split(':')[0] if redirect_chain else domain
+    final_domain = final_domain or domain
+    typosquat_match = check_typosquatting(final_domain, brands) or check_typosquatting(domain, brands)
+
     return {
         "original_url": url,
         "redirect_chain": redirect_chain,
-        "final_domain": domain,
+        "final_domain": final_domain,
         "domain_age_days": domain_age,
         "typosquat_match": typosquat_match,
         "tls_valid": tls_valid,
-        "risk_level": "high" if domain_age < 14 else "medium" if domain_age < 30 else "low"
+        "risk_level": "high" if (domain_age < 14 or typosquat_match) else "medium" if domain_age < 30 else "low"
     }
 
 def parse_email_headers(raw_email: str) -> Dict:
@@ -181,17 +217,22 @@ def parse_email_headers(raw_email: str) -> Dict:
         if not reply_to_domain:
             reply_to_domain = re.search(r"@([A-Za-z0-9.-]+\.[A-Za-z]{2,})", reply_to_val).group(1) if re.search(r"@([A-Za-z0-9.-]+\.[A-Za-z]{2,})", reply_to_val) else ''
         
+        from_domain = from_domain.lower()
+        reply_to_domain = reply_to_domain.lower()
+
         # Check for mismatches
         sender_reply_mismatch = bool(from_domain and reply_to_domain and from_domain != reply_to_domain)
-        
-        # Check for SPF/DMARC failures (simplified check)
-        spf_dmarc_fail = not auth_val or 'fail' in auth_val.lower()
-        
+
+        # Only fail SPF/DMARC when an Authentication-Results header is present and reports a failure
+        auth_present = bool(auth_val and auth_val.strip())
+        spf_dmarc_fail = auth_present and ('fail' in auth_val.lower())
+
         return {
             "sender_reply_mismatch": sender_reply_mismatch,
             "spf_dmarc_fail": spf_dmarc_fail,
-            "from_domain": from_domain.lower(),
-            "reply_to_domain": reply_to_domain.lower()
+            "auth_header_present": auth_present,
+            "from_domain": from_domain,
+            "reply_to_domain": reply_to_domain
         }
     except Exception:
         return {
@@ -202,20 +243,17 @@ def parse_email_headers(raw_email: str) -> Dict:
         }
 
 async def analyze_email(raw_email: str, brands: List[str], use_demo_cache: bool = False) -> Dict:
-    """Analyze an email for technical threats."""
-    # Parse headers
+    """Analyze an email for technical threats concurrently."""
+    import asyncio
     headers = parse_email_headers(raw_email)
-    
-    # Extract URLs from body
-    urls = extract_urls_from_body(raw_email)
-    
-    # Analyze each URL
+    urls = list(dict.fromkeys(extract_urls_from_body(raw_email)))[:8]
+
     url_analyses = []
-    for url in urls:
-        analysis = await analyze_url(url, brands, use_demo_cache)
-        url_analyses.append(analysis)
-    
-    # Return technical analysis
+    if urls:
+        url_analyses = list(
+            await asyncio.gather(*(analyze_url(url, brands, use_demo_cache) for url in urls))
+        )
+
     return {
         "headers": headers,
         "url_analyses": url_analyses
